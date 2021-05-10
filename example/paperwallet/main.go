@@ -2,44 +2,18 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"log"
 	"os"
+
+	"github.com/rodrigo-brito/ninjabot/example"
 
 	"github.com/rodrigo-brito/ninjabot"
 	"github.com/rodrigo-brito/ninjabot/pkg/exchange"
 	"github.com/rodrigo-brito/ninjabot/pkg/model"
 	"github.com/rodrigo-brito/ninjabot/pkg/notification"
+	"github.com/rodrigo-brito/ninjabot/pkg/storage"
 
-	"github.com/markcheno/go-talib"
+	log "github.com/sirupsen/logrus"
 )
-
-type Example struct{}
-
-func (e Example) Init(settings model.Settings) {}
-
-func (e Example) Timeframe() string {
-	return "1m"
-}
-
-func (e Example) WarmupPeriod() int {
-	return 14
-}
-
-func (e Example) Indicators(dataframe *model.Dataframe) {
-	dataframe.Metadata["rsi"] = talib.Rsi(dataframe.Close, 14)
-}
-
-func (e *Example) OnCandle(dataframe *model.Dataframe, broker exchange.Broker) {
-	fmt.Println("New Candle = ", dataframe.Pair, dataframe.LastUpdate, model.Last(dataframe.Close, 0))
-	if model.Last(dataframe.Metadata["rsi"], 0) < 30 {
-		broker.OrderMarket(model.SideTypeBuy, dataframe.Pair, 1)
-	}
-
-	if model.Last(dataframe.Metadata["rsi"], 0) > 70 {
-		broker.OrderMarket(model.SideTypeSell, dataframe.Pair, 1)
-	}
-}
 
 func main() {
 	var (
@@ -52,6 +26,9 @@ func main() {
 	settings := model.Settings{
 		Pairs: []string{
 			"BTCUSDT",
+			"ETHUSDT",
+			"BNBUSDT",
+			"LTCUSDT",
 		},
 	}
 
@@ -61,29 +38,33 @@ func main() {
 		log.Fatal(err)
 	}
 
+	storage, err := storage.NewMemory()
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	notifier := notification.NewTelegram(telegramID, telegramKey, telegramChannel)
 	paperWallet := exchange.NewPaperWallet(
 		ctx,
+		"USDT",
 		exchange.WithPaperFee(0.001, 0.001),
-		exchange.WithPaperAsset("USDT", 100000),
+		exchange.WithPaperAsset("USDT", 10000),
 		exchange.WithDataSource(binance),
 	)
 
-	strategy := new(Example)
+	strategy := new(example.MyStrategy)
 	bot, err := ninjabot.NewBot(
 		ctx,
 		settings,
 		paperWallet,
 		strategy,
+		ninjabot.WithStorage(storage),
+		ninjabot.WithNotifier(notifier),
+		ninjabot.WithCandleSubscription(paperWallet),
 	)
 	if err != nil {
 		log.Fatalln(err)
 	}
-
-	// connect paper wallet to candle feed
-	bot.SubscribeCandle(paperWallet)
-	// connect telegram notifier to new orders
-	bot.SubscribeOrder(notifier)
 
 	err = bot.Run(ctx)
 	if err != nil {
