@@ -14,18 +14,12 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-type UserInfo struct {
-	MakerCommission float64
-	TakerCommission float64
-}
-
 type MetadataFetchers func(pair string, t time.Time) (string, float64)
 
 type Binance struct {
 	ctx        context.Context
 	client     *binance.Client
 	assetsInfo map[string]model.AssetInfo
-	userInfo   UserInfo
 	HeikinAshi bool
 	Testnet    bool
 
@@ -76,20 +70,6 @@ func NewBinance(ctx context.Context, options ...BinanceOption) (*Binance, error)
 	err := exchange.client.NewPingService().Do(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("binance ping fail: %w", err)
-	}
-
-	// If user credentials are present
-	if exchange.APIKey != "" && exchange.APISecret != "" {
-		// Initialize user capabilities and fees
-		acc, err := exchange.client.NewGetAccountService().Do(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		exchange.userInfo = UserInfo{
-			MakerCommission: float64(acc.MakerCommission) / 10000.0,
-			TakerCommission: float64(acc.TakerCommission) / 10000.0,
-		}
 	}
 
 	results, err := exchange.client.NewExchangeInfoService().Do(ctx)
@@ -456,7 +436,7 @@ func (b *Binance) Account() (model.Account, error) {
 			return model.Account{}, err
 		}
 		balances = append(balances, model.Balance{
-			Tick: balance.Asset,
+			Pair: balance.Asset,
 			Free: free,
 			Lock: locked,
 		})
